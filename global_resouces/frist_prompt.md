@@ -1,0 +1,559 @@
+# Updated Step 1 Prompt (JSON-Aware Version)
+
+This document contains the fully updated prompt for generating **Step 1** of the Betfair Integration microservice.  
+It includes JSON-aware login parsing and replaces all outdated login parsing rules.
+
+---
+
+## ✅ Overview
+
+This prompt should be used any time Step 1 of the Betfair integration microservice must be generated.  
+It ensures correct handling of both **JSON** and **legacy key/value** Betfair SSO responses.
+
+---
+
+## ✔ Step 1 Scope
+
+- Create a complete **Spring Boot 2.7 / Java 11 / Maven** project  
+- Implement **only** the `login()` method  
+- Create a login controller  
+- Create a login integration test  
+- Create DTOs only if required for login  
+- _Do not modify_ the contract interface  
+- _Do not implement_ any other methods  
+- Must compile on Java 11
+
+---
+
+## ✔ Contract Interface  
+
+package com.example.betfair;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Atomic integration layer for Betfair Exchange API.
+ * <p>
+ * All methods assume a valid Betfair "application key" is configured elsewhere (e.g. via config),
+ * and accept a session token returned from {@link #login(String, String)} where appropriate.
+ */
+public interface BetFairIntegrationService {
+
+    /**
+     * Logs in to Betfair Identity SSO and returns a session token.
+     *
+     * @param username Betfair username.
+     * @param password Betfair password.
+     * @return session token to be used as X-Authentication on subsequent calls.
+     * @throws BetfairApiException if login fails or the API returns an error.
+     */
+    String login(String username, String password) throws BetfairApiException;
+
+    /**
+     * Gets account funds (balance, exposure etc.) for the current user.
+     *
+     * @param sessionToken session token returned from {@link #login(String, String)}.
+     * @return account balance information.
+     * @throws BetfairApiException on error response or network failure.
+     */
+    AccountBalance getBalance(String sessionToken) throws BetfairApiException;
+
+    /**
+     * Gets country information for the account (registered country / locale as exposed by Betfair).
+     *
+     * @param sessionToken session token returned from {@link #login(String, String)}.
+     * @return country and basic account info.
+     * @throws BetfairApiException on error response or network failure.
+     */
+    AccountCountry getCountry(String sessionToken) throws BetfairApiException;
+
+    /**
+     * Gets markets for a named competition such as "Premier League".
+     *
+     * @param sessionToken    session token returned from {@link #login(String, String)}.
+     * @param competitionName human-readable competition name, e.g. "Premier League".
+     * @return list of market catalogues (market metadata and runners) for that competition.
+     * @throws BetfairApiException on error response or network failure.
+     */
+    List<MarketCatalogue> getMarket(String sessionToken,
+                                    String competitionName) throws BetfairApiException;
+
+    /**
+     * Gets available bets (exchange prices and sizes) for a given market.
+     *
+     * @param sessionToken session token returned from {@link #login(String, String)}.
+     * @param marketId     Betfair market id, e.g. "1.23456789".
+     * @return available bets (back and lay ladders) for each runner in the market.
+     * @throws BetfairApiException on error response or network failure.
+     */
+    List<AvailableBet> getAvailableBets(String sessionToken,
+                                        String marketId) throws BetfairApiException;
+
+    /**
+     * Places a single LIMIT bet on the exchange.
+     *
+     * @param sessionToken session token returned from {@link #login(String, String)}.
+     * @param request      details of the bet to place (market, selection, side, price, stake, persistence).
+     * @return result of the place bet operation, including bet id and status.
+     * @throws BetfairApiException on error response or network failure.
+     */
+    PlaceBetResult placeBet(String sessionToken,
+                            PlaceBetRequest request) throws BetfairApiException;
+
+    // ----------------------------------------------------------------------
+    // DTOs (Java 11–compatible: classes instead of records)
+    // ----------------------------------------------------------------------
+
+    /**
+     * Account funds snapshot.
+     */
+    final class AccountBalance {
+        private final BigDecimal availableToBetBalance;
+        private final BigDecimal exposure;
+        private final BigDecimal retainedCommission;
+        private final BigDecimal exposureLimit;
+
+        public AccountBalance(BigDecimal availableToBetBalance,
+                              BigDecimal exposure,
+                              BigDecimal retainedCommission,
+                              BigDecimal exposureLimit) {
+            this.availableToBetBalance = availableToBetBalance;
+            this.exposure = exposure;
+            this.retainedCommission = retainedCommission;
+            this.exposureLimit = exposureLimit;
+        }
+
+        public BigDecimal getAvailableToBetBalance() {
+            return availableToBetBalance;
+        }
+
+        public BigDecimal getExposure() {
+            return exposure;
+        }
+
+        public BigDecimal getRetainedCommission() {
+            return retainedCommission;
+        }
+
+        public BigDecimal getExposureLimit() {
+            return exposureLimit;
+        }
+    }
+
+    /**
+     * Minimal account country / locale information.
+     */
+    final class AccountCountry {
+        private final String currencyCode;
+        private final String countryCode;
+        private final String localeCode;
+
+        public AccountCountry(String currencyCode,
+                              String countryCode,
+                              String localeCode) {
+            this.currencyCode = currencyCode;
+            this.countryCode = countryCode;
+            this.localeCode = localeCode;
+        }
+
+        public String getCurrencyCode() {
+            return currencyCode;
+        }
+
+        public String getCountryCode() {
+            return countryCode;
+        }
+
+        public String getLocaleCode() {
+            return localeCode;
+        }
+    }
+
+    /**
+     * Minimal market catalogue information for a market.
+     */
+    final class MarketCatalogue {
+        private final String marketId;
+        private final String marketName;
+        private final String eventName;
+        private final String competitionName;
+        private final List<RunnerDescription> runners;
+
+        public MarketCatalogue(String marketId,
+                               String marketName,
+                               String eventName,
+                               String competitionName,
+                               List<RunnerDescription> runners) {
+            this.marketId = marketId;
+            this.marketName = marketName;
+            this.eventName = eventName;
+            this.competitionName = competitionName;
+            this.runners = runners;
+        }
+
+        public String getMarketId() {
+            return marketId;
+        }
+
+        public String getMarketName() {
+            return marketName;
+        }
+
+        public String getEventName() {
+            return eventName;
+        }
+
+        public String getCompetitionName() {
+            return competitionName;
+        }
+
+        public List<RunnerDescription> getRunners() {
+            return runners;
+        }
+
+        public static final class RunnerDescription {
+            private final long selectionId;
+            private final String runnerName;
+
+            public RunnerDescription(long selectionId,
+                                     String runnerName) {
+                this.selectionId = selectionId;
+                this.runnerName = runnerName;
+            }
+
+            public long getSelectionId() {
+                return selectionId;
+            }
+
+            public String getRunnerName() {
+                return runnerName;
+            }
+        }
+    }
+
+    /**
+     * Flattened view of available bets for a runner in a market.
+     */
+    final class AvailableBet {
+        private final String marketId;
+        private final long selectionId;
+        private final String runnerName;
+        private final List<PriceSize> availableToBack;
+        private final List<PriceSize> availableToLay;
+
+        public AvailableBet(String marketId,
+                            long selectionId,
+                            String runnerName,
+                            List<PriceSize> availableToBack,
+                            List<PriceSize> availableToLay) {
+            this.marketId = marketId;
+            this.selectionId = selectionId;
+            this.runnerName = runnerName;
+            this.availableToBack = availableToBack;
+            this.availableToLay = availableToLay;
+        }
+
+        public String getMarketId() {
+            return marketId;
+        }
+
+        public long getSelectionId() {
+            return selectionId;
+        }
+
+        public String getRunnerName() {
+            return runnerName;
+        }
+
+        public List<PriceSize> getAvailableToBack() {
+            return availableToBack;
+        }
+
+        public List<PriceSize> getAvailableToLay() {
+            return availableToLay;
+        }
+
+        public static final class PriceSize {
+            private final BigDecimal price;
+            private final BigDecimal size;
+
+            public PriceSize(BigDecimal price,
+                             BigDecimal size) {
+                this.price = price;
+                this.size = size;
+            }
+
+            public BigDecimal getPrice() {
+                return price;
+            }
+
+            public BigDecimal getSize() {
+                return size;
+            }
+        }
+    }
+
+    /**
+     * Request to place a single LIMIT order.
+     */
+    final class PlaceBetRequest {
+        private final String marketId;
+        private final long selectionId;
+        private final Side side;
+        private final BigDecimal price;
+        private final BigDecimal size;
+        private final PersistenceType persistenceType;
+
+        public PlaceBetRequest(String marketId,
+                               long selectionId,
+                               Side side,
+                               BigDecimal price,
+                               BigDecimal size,
+                               PersistenceType persistenceType) {
+            this.marketId = marketId;
+            this.selectionId = selectionId;
+            this.side = side;
+            this.price = price;
+            this.size = size;
+            this.persistenceType = persistenceType;
+        }
+
+        public String getMarketId() {
+            return marketId;
+        }
+
+        public long getSelectionId() {
+            return selectionId;
+        }
+
+        public Side getSide() {
+            return side;
+        }
+
+        public BigDecimal getPrice() {
+            return price;
+        }
+
+        public BigDecimal getSize() {
+            return size;
+        }
+
+        public PersistenceType getPersistenceType() {
+            return persistenceType;
+        }
+
+        public enum Side {
+            BACK, LAY
+        }
+
+        public enum PersistenceType {
+            LAPSE,
+            PERSIST,
+            MARKET_ON_CLOSE
+        }
+    }
+
+    /**
+     * Result of placing a single bet.
+     */
+    final class PlaceBetResult {
+        private final String betId;
+        private final BetStatus status;
+        private final String errorCode;
+        private final BigDecimal sizeMatched;
+        private final BigDecimal averagePriceMatched;
+
+        public PlaceBetResult(String betId,
+                              BetStatus status,
+                              String errorCode,
+                              BigDecimal sizeMatched,
+                              BigDecimal averagePriceMatched) {
+            this.betId = betId;
+            this.status = status;
+            this.errorCode = errorCode;
+            this.sizeMatched = sizeMatched;
+            this.averagePriceMatched = averagePriceMatched;
+        }
+
+        public String getBetId() {
+            return betId;
+        }
+
+        public BetStatus getStatus() {
+            return status;
+        }
+
+        public String getErrorCode() {
+            return errorCode;
+        }
+
+        public BigDecimal getSizeMatched() {
+            return sizeMatched;
+        }
+
+        public BigDecimal getAveragePriceMatched() {
+            return averagePriceMatched;
+        }
+
+        public enum BetStatus {
+            SUCCESS,
+            FAILURE,
+            TIMEOUT
+        }
+    }
+
+    /**
+     * Exception wrapper for Betfair API failures.
+     */
+    class BetfairApiException extends Exception {
+        public BetfairApiException(String message) {
+            super(message);
+        }
+
+        public BetfairApiException(String message, Throwable cause) {
+            super(message, cause);
+        }
+
+        public BetfairApiException(String message,
+                                   String betfairErrorCode,
+                                   Map<String, Object> rawResponse) {
+            super(message + " (Betfair error: " + betfairErrorCode + ")");
+        }
+    }
+}
+
+
+---
+
+## ✔ Dependencies
+
+- spring-boot-starter-web  
+- spring-boot-starter-validation  
+- spring-boot-starter-test  
+- springdoc-openapi-ui  
+- jackson-databind  
+- Lombok (optional)  
+- RestTemplate (via @Bean)
+
+---
+
+# 🔥 **UPDATED LOGIN IMPLEMENTATION RULES — JSON AWARE**
+
+Betfair now returns **two possible response formats**:
+
+### **A. JSON Format (Current)**
+
+```json
+{
+  "token": "SESSION_TOKEN",
+  "status": "SUCCESS",
+  "error": ""
+}
+```
+
+### **B. Legacy Key/Value Format**
+
+```
+sessionToken=TOKEN&loginStatus=SUCCESS&error=
+```
+
+---
+
+## ✔ Required Behavior
+
+### The implementation **must**:
+
+1. Detect JSON vs legacy format automatically  
+2. Prefer JSON when response starts with `{`  
+3. Extract the session token from:
+   - `token` (JSON)
+   - `sessionToken` (legacy)
+4. Extract login status from:
+   - `status` (JSON)
+   - `loginStatus` (legacy)
+5. Extract error from `error` in both formats  
+6. Fail if:
+   - HTTP status is not 200  
+   - Body is empty  
+   - login status ≠ SUCCESS  
+   - error is non-empty  
+   - token is missing in both formats  
+
+---
+
+## ✔ Login Endpoint Requirements
+
+POST `/api/betfair/login` with:
+
+- Request params: `username`, `password`
+- Calls `BetFairIntegrationService.login()`
+- Returns **session token only**
+
+---
+
+## ✔ Global Exception Handling
+
+Use `@ControllerAdvice` to return:
+
+```json
+{
+  "error": "...",
+  "code": "...",
+  "timestamp": "...",
+  "details": "..."
+}
+```
+
+---
+
+## ✔ Integration Test Requirements
+
+Class: **BetFairIntegrationServiceIT**
+
+- Fail fast if credentials missing  
+- Call login()  
+- Assert returned token is non-null & non-empty  
+- Test will hit **real Betfair API**  
+
+---
+
+## ✔ README Requirements
+
+Must include:
+
+- Purpose  
+- Configuration instructions  
+- Run instructions  
+- Curl example  
+- Warning about real API calls  
+- Swagger URL  
+
+---
+
+## ✔ Final Expected Output (Generator Should Produce)
+
+- pom.xml  
+- Application class  
+- BetfairProperties  
+- RestTemplateConfig  
+- BetFairIntegrationServiceImpl (login only, JSON-aware)  
+- BetfairController  
+- GlobalExceptionHandler  
+- application.properties template  
+- Integration test  
+- README.md  
+
+---
+
+## ❌ Must NOT:
+
+- Add DTOs unrelated to login  
+- Implement other methods  
+- Modify the interface  
+- Use Java 17+ features  
+
+---
+
+# END OF UPDATED STEP 1 PROMPT

@@ -1,0 +1,496 @@
+openapi: 3.0.1
+info:
+  title: Betfair Integration API
+  version: 1.0.0
+
+servers:
+  - url: /api
+
+paths:
+  /betfair/account/balance:
+    get:
+      tags:
+        - Betfair
+      summary: Get Betfair account balance
+      description: >
+        Get account balance and exposure information for the current Betfair account.
+        Wraps BetFairIntegrationService.getBalance(), which calls Betfair's getAccountFunds.
+      operationId: getAccountBalance
+      responses:
+        '200':
+          description: Account balance retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountBalance'
+        '502':
+          description: Upstream Betfair API error
+        '500':
+          description: Unexpected internal server error
+
+  /betfair/countries:
+    get:
+      tags:
+        - Betfair
+      summary: Get countries which have competitions for a given event type
+      description: >
+        Returns the list of distinct country codes for which there are competitions for
+        a given Betfair event type. Wraps BetFairIntegrationService.getCountries().
+      operationId: getCountries
+      parameters:
+        - name: X-Authentication
+          in: header
+          required: true
+          description: Betfair session token
+          schema:
+            type: string
+        - name: eventTypeId
+          in: query
+          required: true
+          description: Betfair event type id (e.g. "1" for Soccer)
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Countries with competitions for the given event type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetCountriesResponse'
+        '502':
+          description: Upstream Betfair API error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetCountriesResponse'
+        '500':
+          description: Unexpected internal server error
+
+  /betfair/competitions:
+    get:
+      tags:
+        - Betfair
+      summary: Get competitions by country
+      description: >
+        Get competitions for a given event type and country code.
+        Wraps BetFairIntegrationService.getCompetitionsByCountry().
+      operationId: getCompetitionsByCountry
+      parameters:
+        - name: eventTypeId
+          in: query
+          required: true
+          description: Betfair event type id (e.g. "1" for Soccer)
+          schema:
+            type: string
+        - name: countryCode
+          in: query
+          required: true
+          description: ISO country code (e.g. "GB")
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of competitions for the given event type and country
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CompetitionSummary'
+        '502':
+          description: Upstream Betfair API error
+        '500':
+          description: Unexpected internal server error
+
+  /betfair/markets:
+    get:
+      tags:
+        - Betfair
+      summary: Get markets by competition
+      description: >
+        Get markets for a given competition and event type.
+        Wraps BetFairIntegrationService.getMarketsByCompetition().
+      operationId: getMarketsByCompetition
+      parameters:
+        - name: eventTypeId
+          in: query
+          required: true
+          description: Betfair event type id (e.g. "1" for Soccer)
+          schema:
+            type: string
+        - name: competitionId
+          in: query
+          required: true
+          description: Betfair competition id
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of markets for the given competition
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CountryMarket'
+        '502':
+          description: Upstream Betfair API error
+        '500':
+          description: Unexpected internal server error
+
+  /betfair/prices/available:
+    get:
+      tags:
+        - Betfair
+      summary: Get available exchange prices for a market
+      description: >
+        Get available exchange prices (back and lay) for a given market, optionally filtered
+        by a start/end date window on the market's start time. Wraps
+        BetFairIntegrationService.getAvailableBets().
+      operationId: getAvailableBets
+      parameters:
+        - name: marketId
+          in: query
+          required: true
+          description: Betfair market id (e.g. "1.23456789")
+          schema:
+            type: string
+        - name: startDate
+          in: query
+          required: false
+          description: >
+            Start date (inclusive) as yyyy-MM-dd. Controller converts this to an Instant at
+            00:00:00 UTC for filtering.
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          required: false
+          description: >
+            End date (inclusive). Controller converts this to an Instant at the start of the
+            day AFTER this date (exclusive upper bound).
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Available prices for the given market
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AvailableBet'
+        '502':
+          description: Upstream Betfair API error
+        '500':
+          description: Unexpected internal server error
+
+  /betfair/bets:
+    post:
+      tags:
+        - Betfair
+      summary: Place a single LIMIT bet
+      description: >
+        Place a single LIMIT bet on the exchange. Wraps BetFairIntegrationService.placeBet(),
+        which calls Betfair's placeOrders with a single order.
+      operationId: placeBet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceBetRequest'
+      responses:
+        '200':
+          description: Bet placed (or attempted) successfully; see status for outcome.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaceBetResult'
+        '502':
+          description: Upstream Betfair API error
+        '500':
+          description: Unexpected internal server error
+
+components:
+  schemas:
+
+    AccountBalance:
+      type: object
+      description: Account funds snapshot.
+      properties:
+        availableToBetBalance:
+          type: number
+          format: double
+          description: Funds available to bet.
+        exposure:
+          type: number
+          format: double
+          description: Current exposure on open bets.
+        retainedCommission:
+          type: number
+          format: double
+          description: Retained commission.
+        exposureLimit:
+          type: number
+          format: double
+          description: Maximum exposure limit.
+      required:
+        - availableToBetBalance
+        - exposure
+        - retainedCommission
+        - exposureLimit
+
+    GetCountriesResponse:
+      type: object
+      description: Response wrapper for countries that have competitions for a given event type.
+      properties:
+        eventTypeId:
+          type: string
+          description: Betfair event type id.
+        countries:
+          type: array
+          description: List of ISO country codes (e.g. "GB") that currently have competitions.
+          items:
+            type: string
+        error:
+          type: string
+          description: Optional error message when a failure occurs.
+      required:
+        - eventTypeId
+        - countries
+
+    CompetitionSummary:
+      type: object
+      description: >
+        Summary of a competition (league) in Betfair, as returned by listCompetitions.
+      properties:
+        id:
+          type: string
+          description: Betfair competition id, e.g. "31".
+        name:
+          type: string
+          description: Human-friendly name, e.g. "English Premier League".
+        marketCount:
+          type: integer
+          format: int32
+          description: Number of markets currently available for this competition.
+      required:
+        - id
+        - name
+        - marketCount
+
+    AccountCountry:
+      type: object
+      description: Minimal account country / locale information.
+      properties:
+        currencyCode:
+          type: string
+          description: Currency code, e.g. "GBP".
+        countryCode:
+          type: string
+          description: Country code, e.g. "GB".
+        localeCode:
+          type: string
+          description: Locale code, e.g. "en".
+      required:
+        - currencyCode
+        - countryCode
+        - localeCode
+
+    MarketCatalogue:
+      type: object
+      description: Minimal market catalogue information for a market.
+      properties:
+        marketId:
+          type: string
+        marketName:
+          type: string
+        eventName:
+          type: string
+        competitionName:
+          type: string
+        runners:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunnerDescription'
+      required:
+        - marketId
+        - marketName
+        - eventName
+        - competitionName
+        - runners
+
+    RunnerDescription:
+      type: object
+      description: Runner description for a market.
+      properties:
+        selectionId:
+          type: integer
+          format: int64
+        runnerName:
+          type: string
+      required:
+        - selectionId
+        - runnerName
+
+    AvailableBet:
+      type: object
+      description: >
+        Represents the available betting prices for a single runner inside a Betfair market.
+      properties:
+        marketId:
+          type: string
+        eventName:
+          type: string
+          description: Full event name / fixture (e.g. "Burnley v Chelsea").
+        selectionId:
+          type: integer
+          format: int64
+        runnerName:
+          type: string
+        handicap:              # NEW FIELD
+          type: number
+          format: double
+          description: >
+            Handicap value for this runner in handicap/line markets. Null for non-handicap markets.
+        availableToBack:
+          type: array
+          description: Best available back prices.
+          items:
+            $ref: '#/components/schemas/PriceSize'
+        availableToLay:
+          type: array
+          description: Best available lay prices.
+          items:
+            $ref: '#/components/schemas/PriceSize'
+      required:
+        - marketId
+        - eventName
+        - selectionId
+        - runnerName
+        - availableToBack
+        - availableToLay
+
+    PriceSize:
+      type: object
+      description: Price and size pair for an available back/lay offer.
+      properties:
+        price:
+          type: number
+          format: double
+        size:
+          type: number
+          format: double
+      required:
+        - price
+        - size
+
+    PlaceBetRequest:
+      type: object
+      description: Request to place a single LIMIT order.
+      properties:
+        marketId:
+          type: string
+        selectionId:
+          type: integer
+          format: int64
+        side:
+          type: string
+          enum:
+            - BACK
+            - LAY
+        price:
+          type: number
+          format: double
+        size:
+          type: number
+          format: double
+        persistenceType:
+          type: string
+          enum:
+            - LAPSE
+            - PERSIST
+            - MARKET_ON_CLOSE
+      required:
+        - marketId
+        - selectionId
+        - side
+        - price
+        - size
+        - persistenceType
+
+    PlaceBetResult:
+      type: object
+      description: Result of placing a single bet.
+      properties:
+        betId:
+          type: string
+        status:
+          type: string
+          enum:
+            - SUCCESS
+            - FAILURE
+            - TIMEOUT
+        errorCode:
+          type: string
+          nullable: true
+        sizeMatched:
+          type: number
+          format: double
+        averagePriceMatched:
+          type: number
+          format: double
+      required:
+        - status
+
+    CountryMarket:
+      type: object
+      description: Market details combined with competition and country for an event type.
+      properties:
+        marketId:
+          type: string
+        marketName:
+          type: string
+        competitionName:
+          type: string
+        countryCode:
+          type: string
+        runners:
+          type: array
+          items:
+            $ref: '#/components/schemas/CountryMarketRunner'
+      required:
+        - marketId
+        - marketName
+        - competitionName
+        - countryCode
+        - runners
+
+    CountryMarketRunner:
+      type: object
+      description: Runner inside a CountryMarket.
+      properties:
+        selectionId:
+          type: integer
+          format: int64
+        runnerName:
+          type: string
+      required:
+        - selectionId
+        - runnerName
+
+    MarketCountrySummary:
+      type: object
+      description: Summary of markets per country for a given event type.
+      properties:
+        countryCode:
+          type: string
+        marketCount:
+          type: integer
+          format: int32
+      required:
+        - countryCode
+        - marketCount
